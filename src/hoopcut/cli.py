@@ -6,6 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from .effects import EffectOptions, apply_effects, find_makes
 from .pipeline import DEFAULT_MODEL, ClipOptions, create_highlight
 
 
@@ -25,6 +26,18 @@ def main() -> int:
     studio.add_argument("--data-dir", type=Path, default=Path(os.getenv("HOOPCUT_DATA_DIR", ".hoopcut")))
     studio.add_argument("--model", type=Path, default=DEFAULT_MODEL)
     studio.add_argument("--device")
+    effects = commands.add_parser("effects", help="给已剪好的视频添加进球字幕、比分和数据卡")
+    effects.add_argument("source", type=Path, help="已剪辑的视频")
+    effects.add_argument("-o", "--output", type=Path, help="输出路径，默认在输入旁生成 *_effects.mp4")
+    effects.add_argument("--no-caption", action="store_true", help="不显示进球字幕")
+    effects.add_argument("--no-score", action="store_true", help="不显示累计进球")
+    effects.add_argument("--no-stats", action="store_true", help="不添加片头片尾数据卡")
+    effects.add_argument("--attempts", type=int, help="数据卡上的投篮数，默认重新检测")
+    effects.add_argument("--makes", type=int, help="数据卡上的进球数，默认重新检测")
+    effects.add_argument("--make-times", help="进球时间，单位秒，逗号分隔；省略时重新检测")
+    effects.add_argument("--language", choices=("en", "zh-CN"), default="en", help="画面文字语言")
+    effects.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="替换 YOLOv8 权重")
+    effects.add_argument("--device", help="推理设备，默认自动选择")
 
     args = parser.parse_args()
     try:
@@ -33,6 +46,25 @@ def main() -> int:
 
             logging.basicConfig(level=logging.INFO)
             run(args.port, args.data_dir, args.model, args.device)
+        elif args.command == "effects":
+            output = args.output or args.source.with_name(f"{args.source.stem}_effects.mp4")
+            options = EffectOptions(not args.no_caption, not args.no_score, not args.no_stats, args.language)
+            if args.make_times:
+                make_times = [float(item) for item in args.make_times.split(",") if item.strip()]
+                attempts = args.attempts if args.attempts is not None else (args.makes if args.makes is not None else len(make_times))
+                makes = args.makes if args.makes is not None else len(make_times)
+            else:
+                make_times, detected_attempts, detected_makes = find_makes(
+                    args.source, args.model, args.device,
+                    lambda current, total: print(f"检测 {current}/{total}", file=sys.stderr),
+                )
+                attempts = args.attempts if args.attempts is not None else detected_attempts
+                makes = args.makes if args.makes is not None else detected_makes
+            apply_effects(
+                args.source, output, make_times, attempts, makes, options,
+                lambda current, total: print(f"渲染 {current}/{total}", file=sys.stderr),
+            )
+            print(json.dumps({"output": str(output), "attempts": attempts, "makes": makes, "makeTimes": make_times}, ensure_ascii=False))
         else:
             output = args.output or args.source.with_name(f"{args.source.stem}_highlights.mp4")
             reel = create_highlight(

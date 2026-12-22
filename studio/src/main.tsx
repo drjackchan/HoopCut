@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 
 import { LocaleProvider } from './LocaleProvider'
 import { Demo } from './components/Demo'
+import { Effects } from './components/Effects'
 import { Layout } from './components/Layout'
 import { Task } from './components/Task'
 import { Workbench } from './components/Workbench'
@@ -15,6 +16,7 @@ const router = createBrowserRouter([{
   children: [
     { index: true, element: <Workbench /> },
     { path: 'demo', element: <Demo /> },
+    { path: 'effects', element: <Effects /> },
     { path: 'progress/:taskId', element: <Task /> },
     { path: 'result/:taskId', element: <Task resultPage /> },
     { path: '*', element: <Navigate to="/" replace /> },

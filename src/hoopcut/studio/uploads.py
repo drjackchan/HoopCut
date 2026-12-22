@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from ..pipeline import VIDEO_EXTENSIONS
 
-MAX_UPLOAD = 2 * 1024**3
+MAX_UPLOAD = 20 * 1024**3
 MAX_CHUNKS = 4096
 
 
@@ -48,7 +48,7 @@ class Uploads:
         size = target.stat().st_size
         if not 0 < size <= MAX_UPLOAD:
             target.unlink(missing_ok=True)
-            raise ValueError("视频文件为空或超过 2 GB")
+            raise ValueError("视频文件为空或超过 20 GB")
         return file_id, filename, size
 
     def open(self, filename: str) -> str:
@@ -72,7 +72,7 @@ class Uploads:
                     for part in folder.iterdir() if part.name.isdecimal() and part.name != str(index)
                 )
                 if not temporary.stat().st_size or total + temporary.stat().st_size > MAX_UPLOAD:
-                    raise ValueError("视频分块为空或累计大小超过 2 GB")
+                    raise ValueError("视频分块为空或累计大小超过 20 GB")
                 temporary.replace(folder / str(index))
             finally:
                 temporary.unlink(missing_ok=True)

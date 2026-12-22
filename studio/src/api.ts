@@ -1,7 +1,23 @@
 export const formats = ['mp4', 'mov', 'mkv', 'avi', 'webm', 'wmv', 'flv'] as const
-export const maxFileSize = 2 * 1024 ** 3
+export const maxFileSize = 20 * 1024 ** 3
 
 export type Settings = { beforeSeconds: number; afterSeconds: number; annotate: boolean }
+export type EffectSettings = {
+  makeCaption: boolean
+  runningScore: boolean
+  statsCard: boolean
+  language: 'en' | 'zh-CN'
+  attempts?: number
+  makes?: number
+}
+export type HighlightChoice = {
+  taskId: string
+  filename: string
+  highlightVideo: string
+  totalShots: number
+  madeShots: number
+  accuracy: number
+}
 export type Segment = { source_start: number; source_end: number; reel_start: number; shot_frame: number; shot_time: number }
 export type Output = {
   totalShots: number
@@ -12,6 +28,7 @@ export type Output = {
   segments?: Segment[]
 }
 export type Job = {
+  kind?: 'effects'
   status: 'starting' | 'detecting' | 'generating' | 'completed' | 'failed'
   progress: number
   stage: string
@@ -19,7 +36,12 @@ export type Job = {
   total?: number | null
   completed: boolean
   filename?: string
-  settings?: { before: number; after: number; annotate: boolean }
+  settings?: { before: number; after: number; annotate: boolean } | {
+    makeCaption: boolean
+    runningScore: boolean
+    statsCard: boolean
+    language: 'en' | 'zh-CN'
+  }
   result?: Output
   error?: string
 }
@@ -66,7 +88,7 @@ function uploadForm<T>(path: string, payload: FormData, progress: (fraction: num
   })
 }
 
-export async function startJob(file: File, settings: Settings, onUpload: (percent: number) => void): Promise<string> {
+async function uploadVideo(file: File, onUpload: (percent: number) => void): Promise<string> {
   const chunkSize = 8 * 1024 ** 2
   let fileId: string
   if (file.size <= chunkSize) {
@@ -90,9 +112,43 @@ export async function startJob(file: File, settings: Settings, onUpload: (percen
     await json('/upload/complete', { fileId, filename: file.name, totalChunks })
   }
   onUpload(100)
+  return fileId
+}
+
+export async function startJob(file: File, settings: Settings, onUpload: (percent: number) => void): Promise<string> {
+  const fileId = await uploadVideo(file, onUpload)
   const { taskId } = await json<{ taskId: string }>('/process', { fileId, ...settings })
   return taskId
 }
+
+export async function startEffects(
+  source: { file: File } | { taskId: string },
+  settings: EffectSettings,
+  onUpload: (percent: number) => void,
+): Promise<string> {
+  if ('taskId' in source) {
+    onUpload(100)
+    const { taskId } = await json<{ taskId: string }>('/effects', { taskId: source.taskId, ...settings })
+    return taskId
+  }
+  const fileId = await uploadVideo(source.file, onUpload)
+  const { taskId } = await json<{ taskId: string }>('/effects', { fileId, ...settings })
+  return taskId
+}
+
+export const getHighlights = (signal?: AbortSignal) =>
+  request<{ highlights: HighlightChoice[] }>('/highlights', { signal }).then((data) => data.highlights)
+
+export type ActiveJob = {
+  taskId: string
+  kind: 'effects' | 'highlight'
+  status: Job['status']
+  progress: number
+  filename?: string
+}
+
+export const getActiveJobs = (signal?: AbortSignal) =>
+  request<{ jobs: ActiveJob[] }>('/active', { signal }).then((data) => data.jobs)
 
 export const getJob = (id: string, signal: AbortSignal) => request<Job>(`/progress/${encodeURIComponent(id)}`, { signal })
 export const mediaUrl = (filename: string, download = false) => `/api/${download ? 'download' : 'stream'}/${encodeURIComponent(filename)}`

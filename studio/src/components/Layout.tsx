@@ -1,4 +1,4 @@
-import { ArrowUpRight, CirclePlay, Clapperboard, Github, Globe2, Orbit, ScanLine, Scissors, Video } from 'lucide-react'
+import { ArrowUpRight, CirclePlay, Clapperboard, Github, Globe2, Orbit, ScanLine, Scissors, Sparkles, Video } from 'lucide-react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 
 import { useLocale } from '../locale'
@@ -16,6 +16,7 @@ export function Layout() {
           </Link>
           <nav aria-label={t.navigation}>
             <NavLink to="/" end><Clapperboard size={16} /> {t.workbench}</NavLink>
+            <NavLink to="/effects"><Sparkles size={16} /> {t.effects}</NavLink>
             <NavLink to="/demo"><CirclePlay size={16} /> {t.demo}</NavLink>
           </nav>
           <div className="header-actions">

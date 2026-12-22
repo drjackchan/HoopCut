@@ -42,9 +42,11 @@ The bundled YOLOv8 checkpoint dates to HoopCut’s first version in October 2025
 
 - Python 3.10–3.13 and FFmpeg with `libx264` available on your PATH.
 - Node.js 20.19+ on the 20.x line, or 22.12+, for the optional workbench.
-- The workbench accepts MP4, MOV, MKV, AVI, WEBM, WMV, and FLV files up to 2 GB. Video decoding depends on the available codecs.
+- The workbench accepts MP4, MOV, MKV, AVI, WEBM, WMV, and FLV files up to 20 GB. Video decoding depends on the available codecs.
 
 ## 🚀 Quick start
+
+To start the local workbench on this Mac, see [START.md](START.md). From the repository folder, run `./start.sh` and open [http://127.0.0.1:5173](http://127.0.0.1:5173).
 
 ```bash
 git clone https://github.com/RuiYang0122/HoopCut.git

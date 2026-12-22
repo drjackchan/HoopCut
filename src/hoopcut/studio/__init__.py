@@ -6,6 +6,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from flask_socketio import SocketIO
 
 from ..editing import ffmpeg_path
+from ..effects import EffectOptions, reel_make_times
 from ..pipeline import DEFAULT_MODEL, ClipOptions
 from .jobs import Jobs
 from .uploads import MAX_CHUNKS, MAX_UPLOAD, Uploads, valid_id
@@ -32,6 +33,19 @@ def create_app(data: Path, model: Path = DEFAULT_MODEL, device: str | None = Non
             raise ValueError("文件 ID 无效")
         return value
 
+    def flag(body: dict, key: str, default: bool = True) -> bool:
+        value = body.get(key, default)
+        if type(value) is not bool:
+            raise ValueError("特效选项须为布尔值")
+        return value
+
+    def count(value: object) -> int | None:
+        if value is None or value == "":
+            return None
+        if type(value) is not int or value < 0:
+            raise ValueError("投篮数和进球数须为非负整数")
+        return value
+
     @app.errorhandler(ValueError)
     def invalid(error):
         return jsonify(success=False, error=str(error)), 400
@@ -42,7 +56,7 @@ def create_app(data: Path, model: Path = DEFAULT_MODEL, device: str | None = Non
 
     @app.errorhandler(413)
     def too_large(_error):
-        return jsonify(success=False, error="视频文件超过 2 GB"), 413
+        return jsonify(success=False, error="视频文件超过 20 GB"), 413
 
     @app.post("/api/upload")
     def upload():
@@ -87,6 +101,46 @@ def create_app(data: Path, model: Path = DEFAULT_MODEL, device: str | None = Non
         if source is None:
             raise FileNotFoundError("找不到已上传的视频")
         return jsonify(success=True, taskId=jobs.start(file_id, source, options))
+
+    @app.get("/api/highlights")
+    def list_highlights():
+        return jsonify(success=True, highlights=jobs.highlights())
+
+    @app.get("/api/active")
+    def list_active():
+        return jsonify(success=True, jobs=jobs.active())
+
+    @app.post("/api/effects")
+    def effects():
+        body = payload()
+        language = body.get("language", "en")
+        options = EffectOptions(
+            flag(body, "makeCaption"), flag(body, "runningScore"), flag(body, "statsCard"),
+            language if isinstance(language, str) else "",
+        )
+        task_id = body.get("taskId")
+        if task_id:
+            source_job = jobs.read(upload_id(task_id))
+            result = source_job.get("result") if source_job else None
+            video = result.get("highlightVideo") if isinstance(result, dict) else None
+            segments = result.get("segments") if isinstance(result, dict) else None
+            if not source_job or source_job.get("status") != "completed" or not video or not isinstance(segments, list):
+                raise FileNotFoundError("找不到已生成的集锦")
+            source = jobs.outputs / video
+            return jsonify(success=True, taskId=jobs.start_effects(
+                source, source_job.get("filename") or video, options,
+                make_times=reel_make_times(segments),
+                attempts=int(result.get("totalShots", 0)),
+                makes=int(result.get("madeShots", 0)),
+            ))
+        file_id = upload_id(body.get("fileId"))
+        source = uploads.find(file_id)
+        if source is None:
+            raise FileNotFoundError("找不到已上传的视频")
+        return jsonify(success=True, taskId=jobs.start_effects(
+            source, source.name.removeprefix(f"{file_id}_"), options, file_id=file_id,
+            attempts=count(body.get("attempts")), makes=count(body.get("makes")),
+        ))
 
     @app.get("/api/progress/<task_id>")
     @app.get("/api/status/<task_id>")

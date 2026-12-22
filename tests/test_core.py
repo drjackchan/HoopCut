@@ -1,7 +1,23 @@
 import math
 import unittest
 
-from hoopcut.detection.trajectory import Observation, clean_hoop_pos, crosses_rim
+import json
+import tempfile
+from pathlib import Path
+
+from hoopcut.effects import EffectOptions, caption_visible, makes_so_far, reel_make_times
+from hoopcut.studio.jobs import Jobs
+from hoopcut.detection.trajectory import (
+    Observation,
+    clean_ball_pos,
+    clean_hoop_pos,
+    continuous_path,
+    crosses_rim,
+    made_shot,
+    near_hoop_below,
+    under_hoop,
+)
+from hoopcut.detection.video import select_ball
 from hoopcut.pipeline import ClipOptions
 
 
@@ -23,6 +39,102 @@ class TrajectoryTest(unittest.TestCase):
         positions = [self.hoop, ((200, 200), 11, 30, 5)]
         clean_hoop_pos(positions)
         self.assertEqual(positions, [self.hoop])
+
+    def test_ball_under_the_net_counts_as_a_make(self):
+        positions = [((100, 96), 16, 8, 8), ((104, 140), 18, 10, 22)]
+        self.assertTrue(made_shot(positions, self.hoop))
+
+    def test_ball_beside_the_hoop_is_not_a_make(self):
+        positions = [((150, 70), 10, 8, 8), ((160, 150), 18, 10, 12)]
+        self.assertFalse(made_shot(positions, self.hoop))
+
+    def test_drop_beside_the_rim_is_not_a_make(self):
+        positions = [((118, 78), 10, 8, 8), ((118, 100), 12, 8, 8), ((119, 128), 15, 8, 8)]
+        self.assertTrue(under_hoop((119, 128), self.hoop))
+        self.assertFalse(made_shot(positions, self.hoop))
+
+    def test_side_miss_that_falls_under_the_hoop_is_not_a_make(self):
+        positions = [((64, 72), 10, 8, 8), ((70, 86), 12, 8, 8), ((90, 116), 15, 8, 8), ((98, 112), 16, 8, 8), ((102, 142), 18, 8, 8)]
+        self.assertTrue(under_hoop((102, 142), self.hoop))
+        self.assertFalse(crosses_rim(positions, self.hoop))
+        self.assertFalse(made_shot(positions, self.hoop))
+
+    def test_gapped_left_side_make_still_counts(self):
+        positions = [((84, 74), 10, 8, 8), ((88, 112), 20, 8, 8), ((86, 138), 22, 8, 8)]
+        self.assertFalse(crosses_rim(positions, self.hoop))
+        self.assertTrue(made_shot(positions, self.hoop))
+
+    def test_floor_detection_under_the_backboard_is_not_a_make(self):
+        positions = [((104, 180), 18, 10, 12)]
+        self.assertFalse(made_shot(positions, self.hoop))
+
+    def test_distant_drop_does_not_finish_a_shot(self):
+        self.assertFalse(near_hoop_below((180, 150), self.hoop))
+        self.assertTrue(near_hoop_below((110, 150), self.hoop))
+
+    def test_net_column_keeps_a_stretched_ball(self):
+        positions = [((100, 70), 10, 8, 8), ((102, 140), 12, 10, 24)]
+        clean_ball_pos(positions, 12, self.hoop)
+        self.assertEqual(len(positions), 2)
+
+    def test_gap_in_the_track_is_not_a_rim_crossing(self):
+        positions = [((100, 70), 10, 8, 8), ((40, 180), 24, 8, 8), ((100, 140), 25, 8, 8)]
+        self.assertEqual([point[1] for point in continuous_path(positions)], [24, 25])
+        self.assertFalse(crosses_rim(positions, self.hoop))
+        self.assertTrue(made_shot(positions, self.hoop))
+
+    def test_reacquires_the_ball_at_the_rim_instead_of_a_floor_false_positive(self):
+        previous = [((104, 180), 11, 10, 12)]
+        rim_ball = (((92, 70), 12, 8, 8), 0.8, (88, 66, 96, 74))
+        floor_blob = (((104, 180), 12, 10, 22), 0.4, (99, 169, 109, 191))
+        chosen = select_ball([floor_blob, rim_ball], previous, 12, self.hoop)
+        self.assertEqual(chosen, rim_ball)
+
+    def test_player_sized_box_does_not_replace_the_ball(self):
+        previous = [((100, 80), 11, 10, 10)]
+        ball = (((102, 96), 12, 10, 11), 0.7, (97, 90, 107, 101))
+        player = (((140, 150), 12, 28, 32), 0.9, (126, 134, 154, 166))
+        chosen = select_ball([player, ball], previous, 12, self.hoop)
+        self.assertEqual(chosen, ball)
+
+
+class EffectsTest(unittest.TestCase):
+    def test_reel_make_times_follow_the_highlight_clock(self):
+        segments = [
+            {"source_start": 11.68, "source_end": 15.68, "reel_start": 0.0, "shot_time": 14.68},
+            {"source_start": 29.4, "source_end": 33.4, "reel_start": 4.0, "shot_time": 32.4},
+        ]
+        self.assertEqual(reel_make_times(segments), [3.0, 7.0])
+
+    def test_score_and_caption_follow_make_times(self):
+        times = [3.0, 7.0]
+        self.assertEqual(makes_so_far(times, 2.9), 0)
+        self.assertEqual(makes_so_far(times, 3.0), 1)
+        self.assertTrue(caption_visible(times, 3.2))
+        self.assertFalse(caption_visible(times, 4.0))
+
+    def test_at_least_one_effect_is_required(self):
+        with self.assertRaises(ValueError):
+            EffectOptions(False, False, False)
+
+    def test_active_effects_job_is_listed_ahead_of_a_queued_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            jobs = Jobs(data, Path("model.pt"), None, lambda *_args: None)
+            running = "11111111-1111-1111-1111-111111111111"
+            queued = "22222222-2222-2222-2222-222222222222"
+            (data / "jobs" / f"{running}.json").write_text(json.dumps({
+                "kind": "effects", "status": "detecting", "progress": 26, "completed": False, "filename": "reel.mp4",
+            }), encoding="utf-8")
+            (data / "jobs" / f"{queued}.json").write_text(json.dumps({
+                "kind": "effects", "status": "starting", "progress": 0, "completed": False, "filename": "reel.mp4",
+            }), encoding="utf-8")
+            try:
+                active = jobs.active()
+                self.assertEqual([item["taskId"] for item in active], [running, queued])
+                self.assertEqual(jobs.incomplete_effects(), running)
+            finally:
+                jobs.executor.shutdown(wait=False)
 
 
 class ClipOptionsTest(unittest.TestCase):

@@ -2,6 +2,9 @@ import { ArrowLeft, ArrowRight, Check, CircleAlert, Clapperboard, Download, Film
 import { useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 
+import { useEffect } from 'react'
+
+import { forgetEffectsTask, rememberEffectsTask } from '../activeTask'
 import { mediaUrl } from '../api'
 import type { Job, Output, Segment } from '../api'
 import { useLocale } from '../locale'
@@ -36,15 +39,22 @@ function TaskError({ title, message }: { title: string; message: string }) {
 
 function Settings({ job }: { job: Job }) {
   const { t } = useLocale()
+  const effects = job.settings && 'makeCaption' in job.settings ? job.settings : null
+  const edit = job.settings && 'before' in job.settings ? job.settings : null
 
   return (
     <aside className="panel detail-panel">
       <h2>{t.jobDetails}</h2>
       <div className="task-file"><span className="subtle-icon"><Film size={19} /></span><strong>{job.filename ?? t.uploadedVideo}</strong></div>
-      {job.settings && <dl>
-        <div><dt>{t.before}</dt><dd>{t.seconds(job.settings.before)}</dd></div>
-        <div><dt>{t.after}</dt><dd>{t.seconds(job.settings.after)}</dd></div>
-        <div><dt>{t.annotation}</dt><dd>{job.settings.annotate ? t.on : t.off}</dd></div>
+      {edit && <dl>
+        <div><dt>{t.before}</dt><dd>{t.seconds(edit.before)}</dd></div>
+        <div><dt>{t.after}</dt><dd>{t.seconds(edit.after)}</dd></div>
+        <div><dt>{t.annotation}</dt><dd>{edit.annotate ? t.on : t.off}</dd></div>
+      </dl>}
+      {effects && <dl>
+        <div><dt>{t.makeCaption}</dt><dd>{effects.makeCaption ? t.on : t.off}</dd></div>
+        <div><dt>{t.runningScore}</dt><dd>{effects.runningScore ? t.on : t.off}</dd></div>
+        <div><dt>{t.statsCard}</dt><dd>{effects.statsCard ? t.on : t.off}</dd></div>
       </dl>}
     </aside>
   )
@@ -52,29 +62,39 @@ function Settings({ job }: { job: Job }) {
 
 function Processing({ job, error }: { job: Job; error: string }) {
   const { locale, t } = useLocale()
+  const effectJob = job.kind === 'effects'
+  const steps = effectJob
+    ? [
+        { status: 'starting', title: 'preparePhase', description: 'prepareDetail' },
+        { status: 'detecting', title: 'detectPhase', description: 'detectPhaseDetail' },
+        { status: 'generating', title: 'renderPhase', description: 'renderDetail' },
+      ] as const
+    : phases
   let stage = t.queued
   if (job.status === 'detecting') {
     stage = job.current != null ? t.frames(job.current, job.total)
       : job.progress <= 5 ? t.loadingModel : t.scanning
   } else if (job.status === 'generating') {
-    stage = job.current != null && job.total ? t.clips(job.current, job.total) : t.rendering
+    stage = effectJob
+      ? (job.current != null ? t.rendered(job.current, job.total) : t.renderPhase)
+      : (job.current != null && job.total ? t.clips(job.current, job.total) : t.rendering)
   }
   if (locale === 'zh-CN' && job.current == null) stage = job.stage
 
-  const current = phases.findIndex((phase) => phase.status === job.status)
+  const current = steps.findIndex((phase) => phase.status === job.status)
   return (
     <>
       <section className="page-intro compact">
         <div className="eyebrow"><ScanLine size={15} /> {t.processing}</div>
-        <h1>{t.processingTitle}</h1>
-        <p>{t.processingDetail}</p>
+        <h1>{effectJob ? t.effectsProcessingTitle : t.processingTitle}</h1>
+        <p>{effectJob ? t.effectsProcessingDetail : t.processingDetail}</p>
       </section>
       <section className="task-grid">
         <div className="panel phase-panel">
           <div className="phase-heading"><div aria-live="polite"><h2>{stage}</h2><p>{error ? t.reconnecting : t.processingSpeed}</p></div><strong>{job.progress}<small>%</small></strong></div>
           <progress max={100} value={job.progress} aria-label={t.progress} />
           <ol className="phases">
-            {phases.map((phase, index) => (
+            {steps.map((phase, index) => (
               <li key={phase.status} className={index === current ? 'current' : ''} aria-current={index === current ? 'step' : undefined}>
                 <span className="phase-icon">{index < current ? <Check size={18} /> : index === current ? <ScanLine size={18} /> : <span />}</span>
                 <div><strong>{t[phase.title]}</strong><small>{t[phase.description]}</small></div>
@@ -95,7 +115,7 @@ function clock(seconds: number) {
   return `${String(minutes).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`
 }
 
-function Result({ result }: { result: Output }) {
+function Result({ result, effects }: { result: Output; effects: boolean }) {
   const { t } = useLocale()
 
   const video = useRef<HTMLVideoElement>(null)
@@ -113,10 +133,11 @@ function Result({ result }: { result: Output }) {
     <>
       <section className="page-intro compact result-intro">
         <div><div className="eyebrow"><Check size={15} /> {t.finished}</div>
-          <h1>{filename ? t.ready : t.noMakes}</h1>
-          <p>{filename ? t.resultDetail : t.noMakesDetail}</p></div>
+          <h1>{filename ? (effects ? t.effectsReady : t.ready) : t.noMakes}</h1>
+          <p>{filename ? (effects ? t.effectsResultDetail : t.resultDetail) : t.noMakesDetail}</p></div>
         <div className="result-actions">
-          <Link to="/" className="outline-button"><Plus size={17} /> {t.newEdit}</Link>
+          <Link to={effects ? '/effects' : '/'} className="outline-button"><Plus size={17} /> {effects ? t.effects : t.newEdit}</Link>
+          {filename && !effects && <Link to="/effects" className="outline-button">{t.addEffectsLink}</Link>}
           {filename && <a href={mediaUrl(filename, true)} className="primary-button"><Download size={18} /> {t.download}</a>}
         </div>
       </section>
@@ -126,12 +147,12 @@ function Result({ result }: { result: Output }) {
         <div className="panel stat"><ScanLine size={21} /><span>{t.accuracy}<strong>{result.totalShots ? `${result.accuracy.toFixed(1)}%` : '—'}</strong></span></div>
       </section>
       {filename ? (
-        <section className="task-grid result-grid">
+        <section className={`task-grid result-grid ${effects ? 'effects-result' : ''}`}>
           <div className="panel result-video">
             <video ref={video} src={mediaUrl(filename)} controls playsInline preload="metadata" aria-label={t.highlights} />
-            <div className="video-caption"><Clapperboard size={18} /><strong>{t.highlights}</strong><span>MP4{reelLength > 0 ? ` · ${clock(reelLength)}` : ''}{result.fileSize ? ` · ${(result.fileSize / 1024 ** 2).toFixed(1)} MB` : ''}</span></div>
+            <div className="video-caption"><Clapperboard size={18} /><strong>{effects ? t.effects : t.highlights}</strong><span>MP4{reelLength > 0 ? ` · ${clock(reelLength)}` : ''}{result.fileSize ? ` · ${(result.fileSize / 1024 ** 2).toFixed(1)} MB` : ''}</span></div>
           </div>
-          <aside className="panel detail-panel moments">
+          {!effects && <aside className="panel detail-panel moments">
             <h2>{t.moments}<span>{segments.length}</span></h2>
             {segments.length ? <ol>{segments.map((segment, index) => (
               <li key={segment.shot_frame}><button type="button" onClick={() => seek(segment)}>
@@ -140,7 +161,7 @@ function Result({ result }: { result: Output }) {
                 <span className="timestamp">{clock(segment.reel_start)}</span>
               </button></li>
             ))}</ol> : <p>{t.noIndex}</p>}
-          </aside>
+          </aside>}
         </section>
       ) : <section className="panel empty-panel"><Clapperboard size={25} /><h2>{t.noExport}</h2></section>}
     </>
@@ -151,15 +172,21 @@ function TaskView({ id, resultPage }: { id: string; resultPage: boolean }) {
   const { locale, t } = useLocale()
   const { job, error, missing } = useJob(id)
 
+  useEffect(() => {
+    if (job?.kind !== 'effects') return
+    if (!job.completed) rememberEffectsTask(id)
+    else if (resultPage || job.status === 'failed') forgetEffectsTask(id)
+  }, [id, job, resultPage])
+
   if (job?.status === 'completed' && !resultPage) return <Navigate to={`/result/${id}`} replace />
   if (job && !job.completed && resultPage) return <Navigate to={`/progress/${id}`} replace />
 
   return <div className="task-page">
-    <Link to="/" className="back-link"><ArrowLeft size={17} /> {t.back}</Link>
+    <Link to={job?.kind === 'effects' ? '/effects' : '/'} className="back-link"><ArrowLeft size={17} /> {job?.kind === 'effects' ? t.effects : t.back}</Link>
     {missing ? <TaskError title={t.missingTitle} message={t.missingDetail} />
       : !job ? <Loading error={error} />
         : job.status === 'failed' ? <TaskError title={t.failed} message={(locale === 'zh-CN' && job.error) || t.failedDetail} />
-          : job.result ? <Result result={job.result} /> : <Processing job={job} error={error} />}
+          : job.result ? <Result result={job.result} effects={job.kind === 'effects'} /> : <Processing job={job} error={error} />}
   </div>
 }
 
