@@ -116,7 +116,7 @@ def create_app(data: Path, model: Path = DEFAULT_MODEL, device: str | None = Non
         language = body.get("language", "en")
         options = EffectOptions(
             flag(body, "makeCaption"), flag(body, "runningScore"), flag(body, "statsCard"),
-            language if isinstance(language, str) else "",
+            flag(body, "glowTrail"), language if isinstance(language, str) else "",
         )
         task_id = body.get("taskId")
         if task_id:

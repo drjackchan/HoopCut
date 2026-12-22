@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import uuid4
 
-from ..effects import EffectOptions, apply_effects, find_makes, reel_make_times
+from ..effects import EffectOptions, apply_effects, reel_make_times, scan_video
 from ..pipeline import ClipOptions, Progress, create_highlight
 
 TERMINAL = {"completed", "failed"}
@@ -132,6 +132,7 @@ class Jobs:
                     "makeCaption": options.make_caption,
                     "runningScore": options.running_score,
                     "statsCard": options.stats_card,
+                    "glowTrail": options.glowing_trail,
                     "language": options.language,
                 },
             }
@@ -198,19 +199,26 @@ class Jobs:
                 logger.exception("Unable to publish job progress")
 
         try:
-            if make_times is None:
-                update("detecting", 5, "正在识别进球时刻")
+            ball_track = None
+            if make_times is None or options.glowing_trail:
+                update("detecting", 5, "正在识别进球时刻" if make_times is None else "正在追踪篮球轨迹")
 
                 def on_detect(current: int, total: int) -> None:
                     progress = 8 + int(52 * min(current / total, 1)) if total > 0 else 8
                     update("detecting", progress, f"已分析 {current:,} / {total:,} 帧" if total else f"已分析 {current:,} 帧",
                            current=current, total=total or None)
 
-                make_times, detected_attempts, detected_makes = find_makes(source, self.model, self.device, on_detect)
+                detected_times, detected_attempts, detected_makes, ball_track = scan_video(
+                    source, self.model, self.device, on_detect
+                )
+                if make_times is None:
+                    make_times = detected_times
                 if attempts is None:
                     attempts = detected_attempts
                 if makes is None:
                     makes = detected_makes
+                if not options.glowing_trail:
+                    ball_track = None
             if attempts is None:
                 attempts = makes if makes is not None else len(make_times)
             if makes is None:
@@ -226,7 +234,7 @@ class Jobs:
                 update("generating", progress, f"已渲染 {current:,} / {total:,} 帧" if total else f"已渲染 {current:,} 帧",
                        current=current, total=total or None)
 
-            apply_effects(source, output, make_times, attempts, makes, options, on_frame)
+            apply_effects(source, output, make_times, attempts, makes, options, on_frame, ball_track)
             result = {
                 "totalShots": attempts, "madeShots": makes,
                 "accuracy": round(makes * 100 / attempts, 2) if attempts else 0.0,

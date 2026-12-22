@@ -6,6 +6,7 @@ export type EffectSettings = {
   makeCaption: boolean
   runningScore: boolean
   statsCard: boolean
+  glowTrail: boolean
   language: 'en' | 'zh-CN'
   attempts?: number
   makes?: number
@@ -40,6 +41,7 @@ export type Job = {
     makeCaption: boolean
     runningScore: boolean
     statsCard: boolean
+    glowTrail?: boolean
     language: 'en' | 'zh-CN'
   }
   result?: Output

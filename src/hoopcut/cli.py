@@ -6,7 +6,7 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from .effects import EffectOptions, apply_effects, find_makes
+from .effects import EffectOptions, apply_effects, scan_video
 from .pipeline import DEFAULT_MODEL, ClipOptions, create_highlight
 
 
@@ -32,6 +32,7 @@ def main() -> int:
     effects.add_argument("--no-caption", action="store_true", help="不显示进球字幕")
     effects.add_argument("--no-score", action="store_true", help="不显示累计进球")
     effects.add_argument("--no-stats", action="store_true", help="不添加片头片尾数据卡")
+    effects.add_argument("--no-trail", action="store_true", help="不绘制篮球发光轨迹")
     effects.add_argument("--attempts", type=int, help="数据卡上的投篮数，默认重新检测")
     effects.add_argument("--makes", type=int, help="数据卡上的进球数，默认重新检测")
     effects.add_argument("--make-times", help="进球时间，单位秒，逗号分隔；省略时重新检测")
@@ -48,21 +49,31 @@ def main() -> int:
             run(args.port, args.data_dir, args.model, args.device)
         elif args.command == "effects":
             output = args.output or args.source.with_name(f"{args.source.stem}_effects.mp4")
-            options = EffectOptions(not args.no_caption, not args.no_score, not args.no_stats, args.language)
-            if args.make_times:
+            options = EffectOptions(
+                not args.no_caption, not args.no_score, not args.no_stats, not args.no_trail, args.language
+            )
+            ball_track = None
+            if args.make_times and args.no_trail:
                 make_times = [float(item) for item in args.make_times.split(",") if item.strip()]
                 attempts = args.attempts if args.attempts is not None else (args.makes if args.makes is not None else len(make_times))
                 makes = args.makes if args.makes is not None else len(make_times)
             else:
-                make_times, detected_attempts, detected_makes = find_makes(
+                detected_times, detected_attempts, detected_makes, ball_track = scan_video(
                     args.source, args.model, args.device,
                     lambda current, total: print(f"检测 {current}/{total}", file=sys.stderr),
                 )
+                if args.make_times:
+                    make_times = [float(item) for item in args.make_times.split(",") if item.strip()]
+                else:
+                    make_times = detected_times
                 attempts = args.attempts if args.attempts is not None else detected_attempts
-                makes = args.makes if args.makes is not None else detected_makes
+                makes = args.makes if args.makes is not None else (len(make_times) if args.make_times else detected_makes)
+                if args.no_trail:
+                    ball_track = None
             apply_effects(
                 args.source, output, make_times, attempts, makes, options,
                 lambda current, total: print(f"渲染 {current}/{total}", file=sys.stderr),
+                ball_track,
             )
             print(json.dumps({"output": str(output), "attempts": attempts, "makes": makes, "makeTimes": make_times}, ensure_ascii=False))
         else:

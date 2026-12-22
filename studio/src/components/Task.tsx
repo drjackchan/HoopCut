@@ -55,6 +55,7 @@ function Settings({ job }: { job: Job }) {
         <div><dt>{t.makeCaption}</dt><dd>{effects.makeCaption ? t.on : t.off}</dd></div>
         <div><dt>{t.runningScore}</dt><dd>{effects.runningScore ? t.on : t.off}</dd></div>
         <div><dt>{t.statsCard}</dt><dd>{effects.statsCard ? t.on : t.off}</dd></div>
+        <div><dt>{t.glowTrail}</dt><dd>{effects.glowTrail ? t.on : t.off}</dd></div>
       </dl>}
     </aside>
   )

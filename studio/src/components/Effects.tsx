@@ -60,11 +60,12 @@ export function Effects() {
       makeCaption: values.has('makeCaption'),
       runningScore: values.has('runningScore'),
       statsCard: values.has('statsCard'),
+      glowTrail: values.has('glowTrail'),
       language: locale,
       attempts: values.get('attempts') ? Number(values.get('attempts')) : undefined,
       makes: values.get('makes') ? Number(values.get('makes')) : undefined,
     }
-    if (!settings.makeCaption && !settings.runningScore && !settings.statsCard) {
+    if (!settings.makeCaption && !settings.runningScore && !settings.statsCard && !settings.glowTrail) {
       setError({ kind: 'effectChoice' })
       return
     }
@@ -142,6 +143,7 @@ export function Effects() {
           <label className="toggle-row"><input type="checkbox" name="makeCaption" defaultChecked /><span className="switch" /><span>{t.makeCaption}</span></label>
           <label className="toggle-row"><input type="checkbox" name="runningScore" defaultChecked /><span className="switch" /><span>{t.runningScore}</span></label>
           <label className="toggle-row"><input type="checkbox" name="statsCard" defaultChecked /><span className="switch" /><span>{t.statsCard}</span></label>
+          <label className="toggle-row"><input type="checkbox" name="glowTrail" defaultChecked /><span className="switch" /><span>{t.glowTrail}</span></label>
           {!chosen && (
             <div className="fields effect-counts">
               <label>{t.attemptsOverride}<div><input name="attempts" type="number" min={0} step={1} placeholder={t.detectAgain} /></div></label>

@@ -5,7 +5,9 @@ import json
 import tempfile
 from pathlib import Path
 
-from hoopcut.effects import EffectOptions, caption_visible, makes_so_far, reel_make_times
+import numpy as np
+
+from hoopcut.effects import EffectOptions, caption_visible, draw_glow_trail, makes_so_far, reel_make_times
 from hoopcut.studio.jobs import Jobs
 from hoopcut.detection.trajectory import (
     Observation,
@@ -115,7 +117,14 @@ class EffectsTest(unittest.TestCase):
 
     def test_at_least_one_effect_is_required(self):
         with self.assertRaises(ValueError):
-            EffectOptions(False, False, False)
+            EffectOptions(False, False, False, False)
+        EffectOptions(False, False, False, True)
+
+    def test_glow_trail_brightens_the_recent_path(self):
+        frame = np.zeros((80, 120, 3), dtype=np.uint8)
+        draw_glow_trail(frame, [(20, 40), (40, 36), (60, 30), (80, 28)])
+        self.assertGreater(int(frame[28, 80].sum()), int(frame[40, 20].sum()))
+        self.assertGreater(int(frame[32, 60].sum()), 0)
 
     def test_active_effects_job_is_listed_ahead_of_a_queued_one(self):
         with tempfile.TemporaryDirectory() as folder:

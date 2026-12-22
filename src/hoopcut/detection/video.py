@@ -51,6 +51,7 @@ class BasketballShotDetector:
         annotated: Path | None = None,
         on_frame: Callable[[int, int], None] | None = None,
         on_shot: Callable[[Shot], None] | None = None,
+        ball_track: list[tuple[int, int, int]] | None = None,
     ) -> Detection:
         capture = cv2.VideoCapture(str(video))
         writer = None
@@ -108,6 +109,9 @@ class BasketballShotDetector:
 
                 clean_ball_pos(balls, frame_count, hoop)
                 clean_hoop_pos(hoops)
+                if ball_track is not None and balls and balls[-1][1] == frame_count:
+                    center = balls[-1][0]
+                    ball_track.append((frame_count, center[0], center[1]))
                 if up_frame is not None and frame_count - up_frame > 45 and down_frame is None:
                     up_frame = None
                 if balls and hoops and balls[-1][1] == frame_count:

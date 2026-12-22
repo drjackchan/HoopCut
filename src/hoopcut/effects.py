@@ -1,4 +1,4 @@
-"""Overlay make captions, a running score, and a stats card onto a video."""
+"""Overlay a glowing ball trail, make captions, a running score, and a stats card onto a video."""
 
 import shutil
 import subprocess
@@ -16,7 +16,10 @@ from .editing import encode, ffmpeg_path
 
 CARD_SECONDS = 2.5
 CAPTION_SECONDS = 0.9
+TRAIL_SECONDS = 0.8
+TRAIL_GAP = 5
 Progress = Callable[[int, int], None]
+BallTrack = list[tuple[int, int, int]]
 
 
 @dataclass(frozen=True)
@@ -24,10 +27,11 @@ class EffectOptions:
     make_caption: bool = True
     running_score: bool = True
     stats_card: bool = True
+    glowing_trail: bool = True
     language: str = "en"
 
     def __post_init__(self) -> None:
-        if not (self.make_caption or self.running_score or self.stats_card):
+        if not (self.make_caption or self.running_score or self.stats_card or self.glowing_trail):
             raise ValueError("请至少选择一种特效")
         if self.language not in {"en", "zh-CN"}:
             raise ValueError("特效语言无效")
@@ -52,11 +56,22 @@ def caption_visible(make_times: list[float], timestamp: float) -> bool:
 
 
 def find_makes(source: Path, model: Path, device: str | None = None, on_frame: Progress | None = None) -> tuple[list[float], int, int]:
+    times, attempts, makes, _track = scan_video(source, model, device, on_frame)
+    return times, attempts, makes
+
+
+def scan_video(
+    source: Path,
+    model: Path,
+    device: str | None = None,
+    on_frame: Progress | None = None,
+) -> tuple[list[float], int, int, BallTrack]:
     from .detection.video import BasketballShotDetector
 
-    detection = BasketballShotDetector(model, device).analyze(Path(source), on_frame=on_frame)
+    track: BallTrack = []
+    detection = BasketballShotDetector(model, device).analyze(Path(source), on_frame=on_frame, ball_track=track)
     times = [shot.timestamp for shot in detection.shots if shot.made]
-    return times, len(detection.shots), len(times)
+    return times, len(detection.shots), len(times), track
 
 
 def apply_effects(
@@ -67,6 +82,7 @@ def apply_effects(
     makes: int,
     options: EffectOptions = EffectOptions(),
     on_frame: Progress | None = None,
+    ball_track: BallTrack | None = None,
 ) -> Path:
     source, output = Path(source).resolve(), Path(output).resolve()
     if source == output or output.suffix.lower() != ".mp4":
@@ -107,6 +123,9 @@ def apply_effects(
 
                 badges = {}
                 caption = _caption(width, height, options.language) if options.make_caption else None
+                track = {frame: (x, y) for frame, x, y in ball_track or []}
+                trail: list[tuple[int, tuple[int, int]]] = []
+                trail_frames = max(2, round(TRAIL_SECONDS * fps))
                 index = 0
                 while True:
                     readable, frame = capture.read()
@@ -117,6 +136,14 @@ def apply_effects(
                             frame, 0, height - frame.shape[0], 0, width - frame.shape[1], cv2.BORDER_REPLICATE
                         )
                     timestamp = index / fps
+                    point = track.get(index)
+                    if point is not None:
+                        if trail and index - trail[-1][0] > TRAIL_GAP:
+                            trail.clear()
+                        trail.append((index, point))
+                    trail = [item for item in trail if index - item[0] <= trail_frames]
+                    if options.glowing_trail and trail:
+                        draw_glow_trail(frame, [item[1] for item in trail])
                     if options.running_score:
                         count = makes_so_far(make_times, timestamp)
                         badge = badges.get(count)
@@ -229,6 +256,37 @@ def _stats_card(width: int, height: int, attempts: int, makes: int, language: st
         draw.text((center - (value_box[2] - value_box[0]) / 2, height * 0.42), value, font=value_font, fill=(241, 239, 236))
         draw.text((center - (label_box[2] - label_box[0]) / 2, height * 0.58), label, font=label_font, fill=(168, 172, 180))
     return cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+
+
+def draw_glow_trail(frame: np.ndarray, points: list[tuple[int, int]]) -> None:
+    if not points:
+        return
+    height, width = frame.shape[:2]
+    pad = max(22, round(height * 0.07))
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    x1, y1 = max(0, min(xs) - pad), max(0, min(ys) - pad)
+    x2, y2 = min(width, max(xs) + pad + 1), min(height, max(ys) + pad + 1)
+    if x2 <= x1 or y2 <= y1:
+        return
+    glow = np.zeros((y2 - y1, x2 - x1, 3), dtype=np.uint8)
+    local = [(x - x1, y - y1) for x, y in points]
+    last = len(local) - 1
+    for index, point in enumerate(local):
+        strength = (index + 1) / len(local)
+        radius = max(3, round(height * (0.01 + 0.02 * strength)))
+        color = (round(50 + 80 * strength), round(140 + 90 * strength), round(220 + 35 * strength))
+        cv2.circle(glow, point, radius, color, -1, cv2.LINE_AA)
+        if index:
+            thickness = max(2, round(height * (0.008 + 0.016 * strength)))
+            cv2.line(glow, local[index - 1], point, color, thickness, cv2.LINE_AA)
+    sigma = max(3.0, height * 0.018)
+    glow = cv2.GaussianBlur(glow, (0, 0), sigmaX=sigma)
+    region = frame[y1:y2, x1:x2]
+    region[:] = cv2.add(region, glow)
+    region[:] = cv2.add(region, glow // 2)
+    if last >= 0:
+        cv2.circle(frame, points[-1], max(3, round(height * 0.012)), (210, 240, 255), -1, cv2.LINE_AA)
 
 
 def _paste(frame: np.ndarray, overlay: np.ndarray, origin: tuple[int, int]) -> None:
