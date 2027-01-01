@@ -166,6 +166,8 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .stat strong { display: block; color: var(--text); font-size: 25px; font-variant-numeric: tabular-nums; margin-top: 3px; }
 .result-video { overflow: hidden; }
 .result-video video, .demo-panel video { display: block; aspect-ratio: 16 / 9; width: 100%; background: #101114; }
+.vertical-result { grid-template-columns: minmax(0, 420px); justify-content: center; }
+.vertical-result video { aspect-ratio: 9 / 16; width: min(100%, 420px); margin-inline: auto; object-fit: contain; }
 .video-caption { display: flex; align-items: center; gap: 9px; padding: 13px; min-height: 53px; font-size: 13px; }
 .video-caption svg { color: var(--accent); }
 .video-caption span { margin-left: auto; color: var(--muted); font-size: 12px; }

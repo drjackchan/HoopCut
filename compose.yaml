@@ -1,0 +1,12 @@
+services:
+  hoopcut:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: hoopcut:local
+    container_name: hoopcut
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5173:8080"
+    volumes:
+      - ./data:/data

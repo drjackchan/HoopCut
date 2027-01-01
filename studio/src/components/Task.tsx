@@ -4,7 +4,7 @@ import { Link, Navigate, useParams } from 'react-router-dom'
 
 import { useEffect } from 'react'
 
-import { forgetEffectsTask, rememberEffectsTask } from '../activeTask'
+import { forgetEffectsTask, forgetVerticalTask, rememberEffectsTask, rememberVerticalTask } from '../activeTask'
 import { mediaUrl } from '../api'
 import type { Job, Output, Segment } from '../api'
 import { useLocale } from '../locale'
@@ -57,6 +57,10 @@ function Settings({ job }: { job: Job }) {
         <div><dt>{t.statsCard}</dt><dd>{effects.statsCard ? t.on : t.off}</dd></div>
         <div><dt>{t.glowTrail}</dt><dd>{effects.glowTrail ? t.on : t.off}</dd></div>
       </dl>}
+      {job.kind === 'vertical' && <dl>
+        <div><dt>{t.verticalAspect}</dt><dd>9:16</dd></div>
+        <div><dt>{t.followBall}</dt><dd>{t.on}</dd></div>
+      </dl>}
     </aside>
   )
 }
@@ -64,11 +68,12 @@ function Settings({ job }: { job: Job }) {
 function Processing({ job, error }: { job: Job; error: string }) {
   const { locale, t } = useLocale()
   const effectJob = job.kind === 'effects'
-  const steps = effectJob
+  const verticalJob = job.kind === 'vertical'
+  const steps = effectJob || verticalJob
     ? [
         { status: 'starting', title: 'preparePhase', description: 'prepareDetail' },
         { status: 'detecting', title: 'detectPhase', description: 'detectPhaseDetail' },
-        { status: 'generating', title: 'renderPhase', description: 'renderDetail' },
+        { status: 'generating', title: verticalJob ? 'verticalPhase' : 'renderPhase', description: verticalJob ? 'verticalRenderDetail' : 'renderDetail' },
       ] as const
     : phases
   let stage = t.queued
@@ -76,8 +81,8 @@ function Processing({ job, error }: { job: Job; error: string }) {
     stage = job.current != null ? t.frames(job.current, job.total)
       : job.progress <= 5 ? t.loadingModel : t.scanning
   } else if (job.status === 'generating') {
-    stage = effectJob
-      ? (job.current != null ? t.rendered(job.current, job.total) : t.renderPhase)
+    stage = effectJob || verticalJob
+      ? (job.current != null ? t.rendered(job.current, job.total) : verticalJob ? t.verticalPhase : t.renderPhase)
       : (job.current != null && job.total ? t.clips(job.current, job.total) : t.rendering)
   }
   if (locale === 'zh-CN' && job.current == null) stage = job.stage
@@ -87,8 +92,8 @@ function Processing({ job, error }: { job: Job; error: string }) {
     <>
       <section className="page-intro compact">
         <div className="eyebrow"><ScanLine size={15} /> {t.processing}</div>
-        <h1>{effectJob ? t.effectsProcessingTitle : t.processingTitle}</h1>
-        <p>{effectJob ? t.effectsProcessingDetail : t.processingDetail}</p>
+        <h1>{verticalJob ? t.verticalProcessingTitle : effectJob ? t.effectsProcessingTitle : t.processingTitle}</h1>
+        <p>{verticalJob ? t.verticalProcessingDetail : effectJob ? t.effectsProcessingDetail : t.processingDetail}</p>
       </section>
       <section className="task-grid">
         <div className="panel phase-panel">
@@ -116,7 +121,9 @@ function clock(seconds: number) {
   return `${String(minutes).padStart(2, '0')}:${String(time % 60).padStart(2, '0')}`
 }
 
-function Result({ result, effects }: { result: Output; effects: boolean }) {
+function Result({ result, kind }: { result: Output; kind?: Job['kind'] }) {
+  const effects = kind === 'effects'
+  const vertical = kind === 'vertical'
   const { t } = useLocale()
 
   const video = useRef<HTMLVideoElement>(null)
@@ -134,11 +141,12 @@ function Result({ result, effects }: { result: Output; effects: boolean }) {
     <>
       <section className="page-intro compact result-intro">
         <div><div className="eyebrow"><Check size={15} /> {t.finished}</div>
-          <h1>{filename ? (effects ? t.effectsReady : t.ready) : t.noMakes}</h1>
-          <p>{filename ? (effects ? t.effectsResultDetail : t.resultDetail) : t.noMakesDetail}</p></div>
+          <h1>{filename ? (vertical ? t.verticalReady : effects ? t.effectsReady : t.ready) : t.noMakes}</h1>
+          <p>{filename ? (vertical ? t.verticalResultDetail : effects ? t.effectsResultDetail : t.resultDetail) : t.noMakesDetail}</p></div>
         <div className="result-actions">
-          <Link to={effects ? '/effects' : '/'} className="outline-button"><Plus size={17} /> {effects ? t.effects : t.newEdit}</Link>
-          {filename && !effects && <Link to="/effects" className="outline-button">{t.addEffectsLink}</Link>}
+          <Link to={vertical ? '/vertical' : effects ? '/effects' : '/'} className="outline-button"><Plus size={17} /> {vertical ? t.vertical : effects ? t.effects : t.newEdit}</Link>
+          {filename && !effects && !vertical && <Link to="/effects" className="outline-button">{t.addEffectsLink}</Link>}
+          {filename && !vertical && <Link to="/vertical" className="outline-button">{t.makeVertical}</Link>}
           {filename && <a href={mediaUrl(filename, true)} className="primary-button"><Download size={18} /> {t.download}</a>}
         </div>
       </section>
@@ -148,12 +156,12 @@ function Result({ result, effects }: { result: Output; effects: boolean }) {
         <div className="panel stat"><ScanLine size={21} /><span>{t.accuracy}<strong>{result.totalShots ? `${result.accuracy.toFixed(1)}%` : '—'}</strong></span></div>
       </section>
       {filename ? (
-        <section className={`task-grid result-grid ${effects ? 'effects-result' : ''}`}>
+        <section className={`task-grid result-grid ${effects || vertical ? 'effects-result' : ''} ${vertical ? 'vertical-result' : ''}`}>
           <div className="panel result-video">
-            <video ref={video} src={mediaUrl(filename)} controls playsInline preload="metadata" aria-label={t.highlights} />
-            <div className="video-caption"><Clapperboard size={18} /><strong>{effects ? t.effects : t.highlights}</strong><span>MP4{reelLength > 0 ? ` · ${clock(reelLength)}` : ''}{result.fileSize ? ` · ${(result.fileSize / 1024 ** 2).toFixed(1)} MB` : ''}</span></div>
+            <video ref={video} src={mediaUrl(filename)} controls playsInline preload="metadata" aria-label={vertical ? t.vertical : t.highlights} />
+            <div className="video-caption"><Clapperboard size={18} /><strong>{vertical ? t.vertical : effects ? t.effects : t.highlights}</strong><span>MP4{reelLength > 0 ? ` · ${clock(reelLength)}` : ''}{result.fileSize ? ` · ${(result.fileSize / 1024 ** 2).toFixed(1)} MB` : ''}</span></div>
           </div>
-          {!effects && <aside className="panel detail-panel moments">
+          {!effects && !vertical && <aside className="panel detail-panel moments">
             <h2>{t.moments}<span>{segments.length}</span></h2>
             {segments.length ? <ol>{segments.map((segment, index) => (
               <li key={segment.shot_frame}><button type="button" onClick={() => seek(segment)}>
@@ -174,20 +182,25 @@ function TaskView({ id, resultPage }: { id: string; resultPage: boolean }) {
   const { job, error, missing } = useJob(id)
 
   useEffect(() => {
-    if (job?.kind !== 'effects') return
-    if (!job.completed) rememberEffectsTask(id)
-    else if (resultPage || job.status === 'failed') forgetEffectsTask(id)
+    if (job?.kind === 'effects') {
+      if (!job.completed) rememberEffectsTask(id)
+      else if (resultPage || job.status === 'failed') forgetEffectsTask(id)
+    }
+    if (job?.kind === 'vertical') {
+      if (!job.completed) rememberVerticalTask(id)
+      else if (resultPage || job.status === 'failed') forgetVerticalTask(id)
+    }
   }, [id, job, resultPage])
 
   if (job?.status === 'completed' && !resultPage) return <Navigate to={`/result/${id}`} replace />
   if (job && !job.completed && resultPage) return <Navigate to={`/progress/${id}`} replace />
 
   return <div className="task-page">
-    <Link to={job?.kind === 'effects' ? '/effects' : '/'} className="back-link"><ArrowLeft size={17} /> {job?.kind === 'effects' ? t.effects : t.back}</Link>
+    <Link to={job?.kind === 'vertical' ? '/vertical' : job?.kind === 'effects' ? '/effects' : '/'} className="back-link"><ArrowLeft size={17} /> {job?.kind === 'vertical' ? t.vertical : job?.kind === 'effects' ? t.effects : t.back}</Link>
     {missing ? <TaskError title={t.missingTitle} message={t.missingDetail} />
       : !job ? <Loading error={error} />
         : job.status === 'failed' ? <TaskError title={t.failed} message={(locale === 'zh-CN' && job.error) || t.failedDetail} />
-          : job.result ? <Result result={job.result} effects={job.kind === 'effects'} /> : <Processing job={job} error={error} />}
+          : job.result ? <Result result={job.result} kind={job.kind} /> : <Processing job={job} error={error} />}
   </div>
 }
 

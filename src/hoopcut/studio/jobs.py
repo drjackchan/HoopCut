@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from ..effects import EffectOptions, apply_effects, reel_make_times, scan_video
 from ..pipeline import ClipOptions, Progress, create_highlight
+from ..vertical import render_vertical
 
 TERMINAL = {"completed", "failed"}
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ class Jobs:
             video = result.get("highlightVideo") if isinstance(result, dict) else None
             if not job or job.get("status") != "completed" or not video or not (self.outputs / video).is_file():
                 continue
-            if job.get("kind") == "effects":
+            if job.get("kind") in {"effects", "vertical"}:
                 continue
             items.append({
                 "taskId": path.stem,
@@ -82,8 +83,14 @@ class Jobs:
         return items
 
     def incomplete_effects(self) -> str | None:
+        return self._incomplete("effects")
+
+    def incomplete_vertical(self) -> str | None:
+        return self._incomplete("vertical")
+
+    def _incomplete(self, kind: str) -> str | None:
         for item in self.active():
-            if item["kind"] == "effects":
+            if item["kind"] == kind:
                 return item["taskId"]
         return None
 
@@ -142,6 +149,28 @@ class Jobs:
             self.executor.submit(
                 self._run_effects, task_id, file_id, source, options, job, make_times, attempts, makes
             )
+            return task_id
+
+    def start_vertical(self, source: Path, filename: str, file_id: str | None = None) -> str:
+        with self.lock:
+            existing = self.incomplete_vertical()
+            if existing:
+                return existing
+            if file_id and file_id in self.active_uploads:
+                return self.active_uploads[file_id]
+            if not source.is_file():
+                raise FileNotFoundError("找不到要裁成竖屏的视频")
+            task_id = str(uuid4())
+            job = {
+                "kind": "vertical",
+                "status": "starting", "progress": 0, "stage": "已加入处理队列",
+                "completed": False, "filename": filename,
+                "settings": {"aspect": "9:16", "followBall": True},
+            }
+            self._save(task_id, job)
+            if file_id:
+                self.active_uploads[file_id] = task_id
+            self.executor.submit(self._run_vertical, task_id, file_id, source, job)
             return task_id
 
     def _run(self, task_id: str, file_id: str, source: Path, options: ClipOptions, job: dict) -> None:
@@ -246,6 +275,50 @@ class Jobs:
                 update("completed", 100, "特效已添加", result=result)
         except Exception as error:
             logger.exception("Effects job %s failed", task_id)
+            update("failed", job["progress"], "处理失败", error=str(error))
+        finally:
+            if file_id:
+                with self.lock:
+                    self.active_uploads.pop(file_id, None)
+
+    def _run_vertical(self, task_id: str, file_id: str | None, source: Path, job: dict) -> None:
+        def update(status: str, progress: int, stage: str, **fields) -> None:
+            job.update(status=status, progress=progress, stage=stage, completed=status in TERMINAL, **fields)
+            self._save(task_id, job)
+            try:
+                self.publish(task_id, {**job, "log": stage})
+            except Exception:
+                logger.exception("Unable to publish job progress")
+
+        try:
+            update("detecting", 5, "正在追踪篮球")
+
+            def on_detect(current: int, total: int) -> None:
+                progress = 8 + int(52 * min(current / total, 1)) if total > 0 else 8
+                update("detecting", progress, f"已分析 {current:,} / {total:,} 帧" if total else f"已分析 {current:,} 帧",
+                       current=current, total=total or None)
+
+            _times, attempts, makes, track = scan_video(source, self.model, self.device, on_detect)
+            output = self.outputs / f"{task_id}_vertical.mp4"
+            update("generating", 64, "正在裁成竖屏")
+
+            def on_frame(current: int, total: int) -> None:
+                progress = 64 + int(34 * min(current / total, 1)) if total else 64
+                update("generating", progress, f"已渲染 {current:,} / {total:,} 帧" if total else f"已渲染 {current:,} 帧",
+                       current=current, total=total or None)
+
+            render_vertical(source, output, track, on_frame)
+            result = {
+                "totalShots": attempts, "madeShots": makes,
+                "accuracy": round(makes * 100 / attempts, 2) if attempts else 0.0,
+                "highlightVideo": output.name, "fileSize": output.stat().st_size,
+            }
+            with self.lock:
+                if file_id:
+                    source.unlink(missing_ok=True)
+                update("completed", 100, "竖屏视频已生成", result=result)
+        except Exception as error:
+            logger.exception("Vertical job %s failed", task_id)
             update("failed", job["progress"], "处理失败", error=str(error))
         finally:
             if file_id:
