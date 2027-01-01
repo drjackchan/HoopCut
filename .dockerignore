@@ -1,0 +1,8 @@
+.git
+.venv
+.hoopcut
+data
+studio/node_modules
+studio/dist
+**/__pycache__
+*.log

@@ -142,6 +142,26 @@ def create_app(data: Path, model: Path = DEFAULT_MODEL, device: str | None = Non
             attempts=count(body.get("attempts")), makes=count(body.get("makes")),
         ))
 
+    @app.post("/api/vertical")
+    def vertical():
+        body = payload()
+        task_id = body.get("taskId")
+        if task_id:
+            source_job = jobs.read(upload_id(task_id))
+            result = source_job.get("result") if source_job else None
+            video = result.get("highlightVideo") if isinstance(result, dict) else None
+            if not source_job or source_job.get("status") != "completed" or not video:
+                raise FileNotFoundError("找不到已生成的集锦")
+            source = jobs.outputs / video
+            return jsonify(success=True, taskId=jobs.start_vertical(source, source_job.get("filename") or video))
+        file_id = upload_id(body.get("fileId"))
+        source = uploads.find(file_id)
+        if source is None:
+            raise FileNotFoundError("找不到已上传的视频")
+        return jsonify(success=True, taskId=jobs.start_vertical(
+            source, source.name.removeprefix(f"{file_id}_"), file_id
+        ))
+
     @app.get("/api/progress/<task_id>")
     @app.get("/api/status/<task_id>")
     def progress(task_id):

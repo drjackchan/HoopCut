@@ -29,7 +29,7 @@ export type Output = {
   segments?: Segment[]
 }
 export type Job = {
-  kind?: 'effects'
+  kind?: 'effects' | 'vertical'
   status: 'starting' | 'detecting' | 'generating' | 'completed' | 'failed'
   progress: number
   stage: string
@@ -43,7 +43,7 @@ export type Job = {
     statsCard: boolean
     glowTrail?: boolean
     language: 'en' | 'zh-CN'
-  }
+  } | { aspect: string; followBall: boolean }
   result?: Output
   error?: string
 }
@@ -123,6 +123,20 @@ export async function startJob(file: File, settings: Settings, onUpload: (percen
   return taskId
 }
 
+export async function startVertical(
+  source: { file: File } | { taskId: string },
+  onUpload: (percent: number) => void,
+): Promise<string> {
+  if ('taskId' in source) {
+    onUpload(100)
+    const { taskId } = await json<{ taskId: string }>('/vertical', { taskId: source.taskId })
+    return taskId
+  }
+  const fileId = await uploadVideo(source.file, onUpload)
+  const { taskId } = await json<{ taskId: string }>('/vertical', { fileId })
+  return taskId
+}
+
 export async function startEffects(
   source: { file: File } | { taskId: string },
   settings: EffectSettings,
@@ -143,7 +157,7 @@ export const getHighlights = (signal?: AbortSignal) =>
 
 export type ActiveJob = {
   taskId: string
-  kind: 'effects' | 'highlight'
+  kind: 'effects' | 'vertical' | 'highlight'
   status: Job['status']
   progress: number
   filename?: string

@@ -39,6 +39,11 @@ def main() -> int:
     effects.add_argument("--language", choices=("en", "zh-CN"), default="en", help="画面文字语言")
     effects.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="替换 YOLOv8 权重")
     effects.add_argument("--device", help="推理设备，默认自动选择")
+    vertical = commands.add_parser("vertical", help="把视频裁成竖屏，并让画面跟随篮球左右移动")
+    vertical.add_argument("source", type=Path, help="比赛录像或已剪辑的视频")
+    vertical.add_argument("-o", "--output", type=Path, help="输出路径，默认在输入旁生成 *_vertical.mp4")
+    vertical.add_argument("--model", type=Path, default=DEFAULT_MODEL, help="替换 YOLOv8 权重")
+    vertical.add_argument("--device", help="推理设备，默认自动选择")
 
     args = parser.parse_args()
     try:
@@ -76,6 +81,16 @@ def main() -> int:
                 ball_track,
             )
             print(json.dumps({"output": str(output), "attempts": attempts, "makes": makes, "makeTimes": make_times}, ensure_ascii=False))
+        elif args.command == "vertical":
+            from .vertical import export_vertical
+
+            output = args.output or args.source.with_name(f"{args.source.stem}_vertical.mp4")
+            rendered, attempts, makes = export_vertical(
+                args.source, output, args.model, args.device,
+                lambda current, total: print(f"检测 {current}/{total}", file=sys.stderr),
+                lambda current, total: print(f"渲染 {current}/{total}", file=sys.stderr),
+            )
+            print(json.dumps({"output": str(rendered), "attempts": attempts, "makes": makes}, ensure_ascii=False))
         else:
             output = args.output or args.source.with_name(f"{args.source.stem}_highlights.mp4")
             reel = create_highlight(

@@ -9,6 +9,7 @@ import numpy as np
 
 from hoopcut.effects import EffectOptions, caption_visible, draw_glow_trail, makes_so_far, reel_make_times
 from hoopcut.studio.jobs import Jobs
+from hoopcut.vertical import ball_centers, camera_lefts, crop_size, follow_centers
 from hoopcut.detection.trajectory import (
     Observation,
     clean_ball_pos,
@@ -144,6 +145,34 @@ class EffectsTest(unittest.TestCase):
                 self.assertEqual(jobs.incomplete_effects(), running)
             finally:
                 jobs.executor.shutdown(wait=False)
+
+
+class VerticalTest(unittest.TestCase):
+    def test_crop_is_nine_by_sixteen(self):
+        self.assertEqual(crop_size(1920, 1080), (608, 1080))
+        self.assertEqual(crop_size(480, 256), (144, 256))
+
+    def test_camera_follows_the_ball_without_leaving_the_frame(self):
+        self.assertEqual(ball_centers([], 3, 1920), [960, 960, 960])
+        centers = ball_centers([(0, 200, 40), (10, 900, 40)], 11, 1920)
+        lefts = camera_lefts(centers, 1920, 608, 30)
+        self.assertEqual(len(lefts), 11)
+        self.assertTrue(all(0 <= left <= 1920 - 608 and left % 2 == 0 for left in lefts))
+        self.assertGreater(lefts[-1], lefts[0])
+        self.assertLess(lefts[1] - lefts[0], 608)
+
+    def test_lost_ball_follows_the_play_after_a_cut(self):
+        track = [(0, 290, 40), (20, 180, 40)]
+        motion = [None] * 21
+        motion[8] = 40
+        motion[9] = 48
+        centers = follow_centers(track, motion, {8}, 21, 480)
+        self.assertEqual(centers[7], 290)
+        self.assertEqual(centers[8], 40)
+        self.assertEqual(centers[9], 48)
+        lefts = camera_lefts(centers, 480, 144, 30, {8})
+        self.assertLessEqual(lefts[8], 40)
+        self.assertGreaterEqual(lefts[8] + 144, 40)
 
 
 class ClipOptionsTest(unittest.TestCase):
